@@ -19,7 +19,7 @@ from dtek_client.exceptions import DtekDataError
 # НАЛАШТУВАННЯ
 # ============================================================
 
-BASE_URL = "https://www.dtek-krem.com.ua"
+BASE_URL = "https://www.dtek-kem.com.ua"
 SCHEDULE_URL = f"{BASE_URL}/ua/shutdowns"
 AJAX_URL = f"{BASE_URL}/ua/ajax"
 
@@ -509,7 +509,7 @@ async def get_dtek_schedule():
     )
 
     async with DtekClient(
-        "krem",
+        "kem",
         ajax_url=AJAX_URL,
         session=session,
     ) as client:
