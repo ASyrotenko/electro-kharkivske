@@ -23,13 +23,13 @@ BASE_URL = "https://www.dtek-krem.com.ua"
 SCHEDULE_URL = f"{BASE_URL}/ua/shutdowns"
 AJAX_URL = f"{BASE_URL}/ua/ajax"
 
-CITY = "с. Займище"
-STREET = "вул. Центральна"
-HOUSE = "21"
+CITY = "м. Київ"
+STREET = "шосе Харківське"
+HOUSE = "160/А"
 
 # Використовуємо виключно цю чергу.
-TARGET_GROUP_ID = "GPV4.1"
-TARGET_QUEUE_DISPLAY = "4.1"
+TARGET_GROUP_ID = "GPV45.1"
+TARGET_QUEUE_DISPLAY = "45.1"
 
 STATE_FILE = Path("state.json")
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
