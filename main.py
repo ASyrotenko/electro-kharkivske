@@ -1,4 +1,3 @@
-
 import asyncio
 import json
 import os
@@ -28,32 +27,44 @@ CITY = "м. Київ"
 STREET = "шосе Харківське"
 HOUSE = "160/А"
 
-# Список черг для моніторингу
+# Перелік черг, які потрібно перевіряти.
+# Обробляються тільки ті, які DTEK поверне для адреси.
 TARGET_GROUP_ID = [
-    "GPV45.1",
     "GPV43.1",
+    "GPV45.1",
 ]
 
-# Назви черг для відображення в Telegram
+# Відображувані назви черг.
+# Порядок має відповідати TARGET_GROUP_ID.
 TARGET_QUEUE_DISPLAY = [
-    "45.1",
     "43.1",
+    "45.1",
 ]
-
-if len(TARGET_GROUP_ID) != len(TARGET_QUEUE_DISPLAY):
-    raise ValueError(
-        "TARGET_GROUP_ID та TARGET_QUEUE_DISPLAY "
-        "повинні містити однакову кількість елементів."
-    )
-
-if len(set(TARGET_GROUP_ID)) != len(TARGET_GROUP_ID):
-    raise ValueError("У TARGET_GROUP_ID є дублікати.")
 
 STATE_FILE = Path("state.json")
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 
 TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 TELEGRAM_CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
+
+
+# ============================================================
+# ПЕРЕВІРКА НАЛАШТУВАНЬ
+# ============================================================
+
+if len(TARGET_GROUP_ID) != len(TARGET_QUEUE_DISPLAY):
+    raise ValueError(
+        "Кількість TARGET_GROUP_ID і TARGET_QUEUE_DISPLAY "
+        "повинна бути однаковою."
+    )
+
+if len(set(TARGET_GROUP_ID)) != len(TARGET_GROUP_ID):
+    raise ValueError("У TARGET_GROUP_ID є дублікати.")
+
+
+TARGET_GROUPS = dict(
+    zip(TARGET_GROUP_ID, TARGET_QUEUE_DISPLAY)
+)
 
 
 # ============================================================
@@ -309,6 +320,7 @@ def append_schedule_section(
         return
 
     intervals = get_schedule_intervals(schedule)
+
     total_minutes = get_outage_duration(intervals)
 
     total_duration = format_duration(
@@ -340,6 +352,7 @@ def append_schedule_section(
         )
 
         start = start_hour * 60 + start_minute
+
         end = (
             1440
             if interval["end"] == "24:00"
@@ -398,6 +411,23 @@ def create_telegram_message(
     lines.append("━━━━━━━━━━━━")
 
     return "\n".join(lines)
+
+
+def create_no_groups_message(group_ids):
+    configured = ", ".join(TARGET_GROUP_ID) or "не задано"
+    received = ", ".join(group_ids) if group_ids else "немає"
+
+    return "\n".join([
+        "<b>⚠️ НЕ ЗНАЙДЕНО ПОТРІБНИХ ЧЕРГ</b>",
+        "",
+        f"<b>Адреса:</b> {CITY}, {STREET}, {HOUSE}",
+        "",
+        f"<b>Налаштовані черги:</b> {configured}",
+        "",
+        f"<b>Черги, отримані від ДТЕК:</b> {received}",
+        "",
+        "━━━━━━━━━━━━",
+    ])
 
 
 # ============================================================
@@ -461,14 +491,14 @@ def send_telegram_message(message):
 
 def load_previous_state():
     if not STATE_FILE.exists():
-        return None
+        return {}
 
     try:
         with STATE_FILE.open("r", encoding="utf-8") as file:
             return json.load(file)
 
     except (json.JSONDecodeError, OSError):
-        return None
+        return {}
 
 
 def save_state(snapshot):
@@ -482,7 +512,7 @@ def save_state(snapshot):
 
 
 # ============================================================
-# ОТРИМАННЯ ГРАФІКІВ ДТЕК ДЛЯ ВСІХ ЗАДАНИХ ЧЕРГ
+# ОТРИМАННЯ ГРАФІКІВ ДТЕК ДЛЯ ВСІХ ЗНАЙДЕНИХ ЧЕРГ
 # ============================================================
 
 async def get_dtek_schedules():
@@ -542,22 +572,24 @@ async def get_dtek_schedules():
                     f"Будинок {HOUSE} не знайдено у відповіді ДТЕК."
                 )
 
-            group_ids = house.group_ids or []
+            house_group_ids = list(house.group_ids or [])
 
-            print(f"Черги будинку: {group_ids}")
+            print(f"Черги будинку: {house_group_ids}")
+            print(f"Налаштовані черги: {TARGET_GROUP_ID}")
 
-            # Перевіряємо наявність усіх заданих черг.
-            missing_groups = [
+            # Залишаємо тільки ті черги, які одночасно:
+            # 1. Є в налаштуваннях.
+            # 2. Є у відповіді DTEK для цієї адреси.
+            matching_groups = [
                 group_id
                 for group_id in TARGET_GROUP_ID
-                if group_id not in group_ids
+                if group_id in house_group_ids
             ]
 
-            if missing_groups:
-                raise RuntimeError(
-                    f"Черги {missing_groups} відсутні "
-                    f"у списку черг будинку: {group_ids}"
-                )
+            print(f"Знайдені потрібні черги: {matching_groups}")
+
+            if not matching_groups:
+                return house_group_ids, {}
 
             if response.fact is None:
                 raise RuntimeError(
@@ -565,54 +597,36 @@ async def get_dtek_schedules():
                 )
 
             fact = response.fact
+            schedules = {}
 
-            schedules = []
+            tomorrow_timestamp = fact.today_ts + 86400
 
-            # Отримуємо графік окремо для кожної черги.
-            for group_id, queue_display in zip(
-                TARGET_GROUP_ID,
-                TARGET_QUEUE_DISPLAY,
-            ):
+            for group_id in matching_groups:
+                print(f"\nОтримання графіка для {group_id}...")
 
-                print(
-                    f"Отримання графіка для черги "
-                    f"{queue_display} ({group_id})..."
-                )
+                today = fact.get_group_today(group_id)
 
-                today_raw = fact.get_group_today(group_id)
-
-                tomorrow_timestamp = fact.today_ts + 86400
-
-                tomorrow_raw = fact.get_group_day(
+                tomorrow = fact.get_group_day(
                     tomorrow_timestamp,
                     group_id,
                 )
 
-                today = normalize_schedule(today_raw)
-                tomorrow = normalize_schedule(tomorrow_raw)
-
                 print(
-                    f"Сьогодні {group_id}: {today}"
+                    f"Графік на сьогодні для {group_id}: "
+                    f"{object_to_dict(today)}"
                 )
 
                 print(
-                    f"Завтра {group_id}: {tomorrow}"
+                    f"Графік на завтра для {group_id}: "
+                    f"{object_to_dict(tomorrow)}"
                 )
 
-                if today is None and tomorrow is None:
-                    raise RuntimeError(
-                        f"ДТЕК не повернув графік для {group_id} "
-                        "ні на сьогодні, ні на завтра."
-                    )
-
-                schedules.append({
-                    "group_id": group_id,
-                    "queue_display": queue_display,
+                schedules[group_id] = {
                     "today": today,
                     "tomorrow": tomorrow,
-                })
+                }
 
-            return schedules
+            return house_group_ids, schedules
 
         except DtekDataError as error:
             print("ПОМИЛКА ДТЕК AJAX")
@@ -650,56 +664,114 @@ async def main():
     print("=" * 50)
     print("ПЕРЕВІРКА ГРАФІКА ДТЕК")
     print(f"Адреса: {CITY}, {STREET}, {HOUSE}")
-    print(f"Черги: {TARGET_GROUP_ID}")
+    print(f"Налаштовані черги: {TARGET_GROUP_ID}")
     print(f"Дата: {today_date}")
     print(f"Час: {now.strftime('%H:%M:%S')}")
     print("=" * 50)
 
-    schedules = await get_dtek_schedules()
+    house_group_ids, schedules = await get_dtek_schedules()
 
-    previous_state = load_previous_state() or {}
+    previous_state = load_previous_state()
     previous_queues = previous_state.get("queues", {})
 
-    # Якщо старий state.json мав попередню структуру,
-    # починаємо з порожнього списку черг.
-    if not isinstance(previous_queues, dict):
-        previous_queues = {}
+    # --------------------------------------------------------
+    # ВИПАДОК: НЕ ЗНАЙДЕНО ЖОДНОЇ ПОТРІБНОЇ ЧЕРГИ
+    # --------------------------------------------------------
+
+    if not schedules:
+        no_groups_state = {
+            "configured_groups": TARGET_GROUP_ID,
+            "house_groups": house_group_ids,
+        }
+
+        if previous_state.get("no_matching_groups") != no_groups_state:
+            message = create_no_groups_message(house_group_ids)
+
+            print("\nПідготовлене повідомлення:")
+            print(message)
+
+            send_telegram_message(message)
+
+        else:
+            print(
+                "Потрібних черг немає. "
+                "Стан не змінився, повторне повідомлення не надсилаємо."
+            )
+
+        save_state({
+            "queues": {},
+            "no_matching_groups": no_groups_state,
+        })
+
+        print("Стан відсутності потрібних черг збережено.")
+        print("Перевірку завершено.")
+        return
+
+    # --------------------------------------------------------
+    # ОБРОБКА КОЖНОЇ ЗНАЙДЕНОЇ ЧЕРГИ ОКРЕМО
+    # --------------------------------------------------------
 
     current_queues = {}
 
-    for item in schedules:
+    for group_id, raw_schedules in schedules.items():
+        queue_display = TARGET_GROUPS[group_id]
 
-        group_id = item["group_id"]
-        queue_display = item["queue_display"]
+        today = normalize_schedule(raw_schedules["today"])
+        tomorrow = normalize_schedule(raw_schedules["tomorrow"])
 
-        today = item["today"]
-        tomorrow = item["tomorrow"]
+        print(f"\nЧерга: {queue_display} ({group_id})")
 
-        current_snapshot = {
-            "queue_display": queue_display,
+        print("Графік на сьогодні:")
+        print(
+            json.dumps(
+                today,
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+
+        print("Графік на завтра:")
+        print(
+            json.dumps(
+                tomorrow,
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+
+        if today is None and tomorrow is None:
+            raise RuntimeError(
+                f"ДТЕК не повернув графік для {group_id} "
+                "ні на сьогодні, ні на завтра."
+            )
+
+        snapshot = {
+            "group": group_id,
             "date": today_date,
             "tomorrow_date": tomorrow_date,
             "today": today,
             "tomorrow": tomorrow,
         }
 
-        old_snapshot = previous_queues.get(group_id)
+        current_queues[group_id] = snapshot
 
-        print("")
-        print("=" * 50)
-        print(f"ОБРОБКА ЧЕРГИ {queue_display} ({group_id})")
-        print("=" * 50)
+        previous_queue_state = previous_queues.get(group_id, {})
 
-        # Порівнюємо графік тільки цієї черги.
-        if old_snapshot == current_snapshot:
+        group_changed = (
+            previous_queue_state.get("group") != group_id
+        )
 
-            print(
-                f"Черга {queue_display}: графік не змінився. "
-                "Повідомлення не надсилаємо."
-            )
+        today_changed = (
+            previous_queue_state.get("date") != today_date
+            or previous_queue_state.get("today") != today
+        )
 
-        else:
+        tomorrow_changed = (
+            previous_queue_state.get("tomorrow_date") != tomorrow_date
+            or previous_queue_state.get("tomorrow") != tomorrow
+        )
 
+        if group_changed or today_changed or tomorrow_changed:
             message = create_telegram_message(
                 queue_display=queue_display,
                 today=today,
@@ -711,31 +783,26 @@ async def main():
             print("\nПідготовлене повідомлення:")
             print(message)
 
-            # Надсилаємо окреме повідомлення для цієї черги.
             send_telegram_message(message)
 
             print(
-                f"Повідомлення для черги {queue_display} "
-                "успішно надіслано."
+                f"Повідомлення для черги {queue_display} надіслано."
             )
 
-        # Оновлюємо стан конкретної черги.
-        current_queues[group_id] = current_snapshot
+        else:
+            print(
+                f"Графік черги {queue_display} не змінився. "
+                "Повідомлення не надсилаємо."
+            )
 
-        # Зберігаємо після кожної обробленої черги.
-        # Це дозволяє не дублювати вже успішно надіслані
-        # повідомлення, якщо наступна черга завершиться помилкою.
-        save_state({
-            "queues": {
-                **previous_queues,
-                **current_queues,
-            }
-        })
+    # Зберігаємо тільки черги, які знайдені під час поточної перевірки.
+    save_state({
+        "queues": current_queues,
+        "no_matching_groups": None,
+    })
 
-    print("")
-    print("=" * 50)
-    print("Перевірку всіх черг завершено успішно.")
-    print("=" * 50)
+    print("\nСтан графіків збережено.")
+    print("Перевірку завершено успішно.")
 
 
 # ============================================================
