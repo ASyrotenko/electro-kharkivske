@@ -2,35 +2,9 @@
   "queues": {
     "GPV43.1": {
       "group": "GPV43.1",
-      "date": "2026-12-19",
-      "tomorrow_date": "2026-12-20",
+      "date": "2026-12-20",
+      "tomorrow_date": "2026-12-21",
       "today": {
-        "1": "YES",
-        "2": "YES",
-        "3": "YES",
-        "4": "YES",
-        "5": "YES",
-        "6": "YES",
-        "7": "NO",
-        "8": "NO",
-        "9": "NO",
-        "10": "NO",
-        "11": "FIRST",
-        "12": "YES",
-        "13": "YES",
-        "14": "YES",
-        "15": "YES",
-        "16": "NO",
-        "17": "NO",
-        "18": "NO",
-        "19": "NO",
-        "20": "NO",
-        "21": "NO",
-        "22": "FIRST",
-        "23": "YES",
-        "24": "YES"
-      },
-      "tomorrow": {
         "1": "YES",
         "2": "YES",
         "3": "YES",
@@ -55,7 +29,8 @@
         "22": "YES",
         "23": "YES",
         "24": "YES"
-      }
+      },
+      "tomorrow": null
     }
   },
   "no_matching_groups": null
