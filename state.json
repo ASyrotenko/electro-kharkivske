@@ -30,7 +30,32 @@
         "23": "NO",
         "24": "FIRST"
       },
-      "tomorrow": null
+      "tomorrow": {
+        "1": "YES",
+        "2": "SECOND",
+        "3": "NO",
+        "4": "NO",
+        "5": "NO",
+        "6": "NO",
+        "7": "NO",
+        "8": "NO",
+        "9": "NO",
+        "10": "FIRST",
+        "11": "YES",
+        "12": "NO",
+        "13": "NO",
+        "14": "NO",
+        "15": "NO",
+        "16": "NO",
+        "17": "NO",
+        "18": "NO",
+        "19": "NO",
+        "20": "NO",
+        "21": "FIRST",
+        "22": "YES",
+        "23": "SECOND",
+        "24": "NO"
+      }
     }
   },
   "no_matching_groups": null
