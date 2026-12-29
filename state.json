@@ -1,14 +1,14 @@
 {
   "queues": {
-    "GPV45.1": {
-      "group": "GPV45.1",
+    "GPV43.1": {
+      "group": "GPV43.1",
       "date": "2026-12-29",
       "tomorrow_date": "2026-12-30",
       "today": {
         "1": "NO",
         "2": "NO",
-        "3": "NO",
-        "4": "FIRST",
+        "3": "FIRST",
+        "4": "YES",
         "5": "YES",
         "6": "YES",
         "7": "NO",
@@ -27,7 +27,7 @@
         "20": "NO",
         "21": "NO",
         "22": "NO",
-        "23": "FIRST",
+        "23": "YES",
         "24": "YES"
       },
       "tomorrow": null
